@@ -21,18 +21,52 @@
 
 ## 개념 정리
 
-### 격리 수준
+### 격리 수준이란?
 - 여러 트랜잭션이 동시에 실행될 때 다른 트랜잭션의 변경 내용을 어디까지 볼 수 있는지 결정하는 수준
-- 격리 수준이 높을수록 정합성은 강해지고 동시성은 낮아진다.
-- **READ UNCOMMITTED**: 커밋되지 않은 데이터도 읽을 수 있다.
-- **READ COMMITTED**: 커밋이 완료된 데이터만 읽는다.
-- **REPEATABLE READ**: 트랜잭션 내에서 같은 데이터를 반복 조회해도 같은 결과를 보장한다. (MySQL InnoDB 기본값)
-- **SERIALIZABLE**: 모든 읽기와 쓰기에 Lock을 걸어 트랜잭션을 순차적으로 실행한다.
+- ACID 중 **Isolation(격리성)** 을 어느 정도까지 보장할지 선택하는 설정이다.
+- 격리 수준이 높을수록 정합성은 강해지고, 일반적으로 동시성은 낮아진다.
+- 같은 이름의 격리 수준이라도 DBMS마다 구현 방식과 실제 동작이 다를 수 있다.
 
 ### 이상 현상
-- **Dirty Read**: 다른 트랜잭션이 아직 커밋하지 않은 데이터를 읽는 현상
-- **Non-Repeatable Read**: 한 트랜잭션 안에서 같은 `SELECT`의 결과가 달라지는 현상
-- **Phantom Read**: 한 트랜잭션 안에서 이전에 없던 레코드가 보였다 안 보였다 하는 현상
+
+#### Dirty Read
+- 다른 트랜잭션이 아직 커밋하지 않은 데이터를 읽는 현상
+- 변경한 트랜잭션이 롤백되면 실제로는 존재한 적 없는 데이터를 읽은 셈이 된다.
+- 예: A가 잔액을 100 → 50으로 변경(커밋 전) → B가 50을 조회 → A가 롤백 → B는 잘못된 값 50으로 로직을 수행
+
+#### Non-Repeatable Read
+- 한 트랜잭션 안에서 같은 레코드를 다시 조회했을 때 값이 달라지거나 레코드가 사라지는 현상
+- 두 조회 사이에 다른 트랜잭션이 `UPDATE`/`DELETE` 후 커밋하면 발생한다.
+- 예: B가 잔액 100을 조회 → A가 50으로 변경 후 커밋 → B가 다시 조회하면 50
+
+#### Phantom Read
+- 한 트랜잭션 안에서 같은 조건으로 다시 조회했을 때 이전에 없던 레코드가 나타나는 현상
+- 두 조회 사이에 다른 트랜잭션이 조건에 맞는 레코드를 `INSERT` 후 커밋하면 발생한다.
+- 예: B가 `age >= 20` 조건으로 3건을 조회 → A가 `age = 25`인 레코드를 추가 후 커밋 → B가 다시 조회하면 4건
+
+### 격리 수준별 특징 (InnoDB 기준)
+
+#### READ UNCOMMITTED
+- 커밋되지 않은 데이터도 읽을 수 있다.
+- 세 가지 이상 현상이 모두 발생할 수 있어 실무에서는 거의 사용하지 않는다.
+
+#### READ COMMITTED
+- 커밋이 완료된 데이터만 읽는다.
+- `SELECT`를 실행할 때마다 새로운 스냅샷을 만든다. 따라서 조회 사이에 다른 트랜잭션이 커밋하면 결과가 달라질 수 있다.
+- Oracle, PostgreSQL, SQL Server의 기본 격리 수준이다.
+
+#### REPEATABLE READ
+- 트랜잭션 내에서 같은 데이터를 반복 조회해도 같은 결과를 보장한다.
+- 첫 번째 일반 `SELECT`에서 만든 스냅샷을 트랜잭션이 끝날 때까지 사용한다.
+- 단, 자기 트랜잭션에서 변경한 내용은 커밋 전이라도 조회된다.
+- MySQL InnoDB의 기본 격리 수준이다.
+
+#### SERIALIZABLE
+- 트랜잭션을 순차적으로 실행한 것과 같은 결과를 보장한다.
+- `autocommit`이 꺼져 있거나 명시적으로 시작한 트랜잭션에서는 일반 `SELECT`도 `SELECT ... FOR SHARE`처럼 공유 잠금을 건다.
+- 이상 현상을 모두 방지하지만 잠금 대기와 데드락이 늘어나 동시성이 가장 낮다.
+
+### 격리 수준과 이상 현상
 
 | 격리 수준 | Dirty Read | Non-Repeatable Read | Phantom Read |
 |---|---|---|---|
@@ -40,3 +74,27 @@
 | READ COMMITTED | X | O | O |
 | REPEATABLE READ | X | X | O (InnoDB는 잠금 읽기에서만) |
 | SERIALIZABLE | X | X | X |
+
+### InnoDB의 읽기 방식
+
+#### 일반 읽기 (Consistent Read)
+- 일반 `SELECT`는 **MVCC(Multi Version Concurrency Control)** 를 이용해 잠금 없이 스냅샷을 읽는다.
+- 레코드가 변경되면 이전 버전을 `Undo Log`로 복원해 스냅샷 시점에 맞는 값을 읽는다.
+- REPEATABLE READ에서는 같은 스냅샷을 계속 사용하므로 일반 `SELECT`만 반복하면 Phantom Read가 발생하지 않는다.
+
+#### 잠금 읽기 (Locking Read)
+- `SELECT ... FOR UPDATE`, `SELECT ... FOR SHARE`는 스냅샷이 아닌 최신 커밋 데이터를 읽고 잠금을 건다.
+- REPEATABLE READ에서 범위를 잠금 읽기하면 **Next-Key Lock**(레코드 락 + 갭 락)으로 다른 트랜잭션의 `INSERT`를 막는다.
+- 하지만 일반 `SELECT` 이후에 잠금 읽기를 하면, 그 사이 커밋된 `INSERT`가 보여 Phantom Read가 발생할 수 있다.
+
+```sql
+-- 트랜잭션 B (REPEATABLE READ)
+START TRANSACTION;
+SELECT * FROM users WHERE age >= 20;            -- 3건 (스냅샷 생성, 잠금 없음)
+
+-- 이 시점에 트랜잭션 A가 age = 25인 레코드를 INSERT 후 커밋
+
+SELECT * FROM users WHERE age >= 20;            -- 3건 (같은 스냅샷 사용)
+SELECT * FROM users WHERE age >= 20 FOR UPDATE; -- 4건 (최신 데이터 조회)
+COMMIT;
+```
