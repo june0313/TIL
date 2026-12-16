@@ -20,4 +20,23 @@
 **Phantom Read**는 `SELECT ... FOR UPDATE` 같은 잠금 읽기 시 다른 트랜잭션이 INSERT한 레코드가 보였다 안보였다 하는 현상으로, InnoDB의 REPEATABLE READ에서 발생합니다.
 
 ## 개념 정리
-TBD
+
+### 격리 수준
+- 여러 트랜잭션이 동시에 실행될 때 다른 트랜잭션의 변경 내용을 어디까지 볼 수 있는지 결정하는 수준
+- 격리 수준이 높을수록 정합성은 강해지고 동시성은 낮아진다.
+- **READ UNCOMMITTED**: 커밋되지 않은 데이터도 읽을 수 있다.
+- **READ COMMITTED**: 커밋이 완료된 데이터만 읽는다.
+- **REPEATABLE READ**: 트랜잭션 내에서 같은 데이터를 반복 조회해도 같은 결과를 보장한다. (MySQL InnoDB 기본값)
+- **SERIALIZABLE**: 모든 읽기와 쓰기에 Lock을 걸어 트랜잭션을 순차적으로 실행한다.
+
+### 이상 현상
+- **Dirty Read**: 다른 트랜잭션이 아직 커밋하지 않은 데이터를 읽는 현상
+- **Non-Repeatable Read**: 한 트랜잭션 안에서 같은 `SELECT`의 결과가 달라지는 현상
+- **Phantom Read**: 한 트랜잭션 안에서 이전에 없던 레코드가 보였다 안 보였다 하는 현상
+
+| 격리 수준 | Dirty Read | Non-Repeatable Read | Phantom Read |
+|---|---|---|---|
+| READ UNCOMMITTED | O | O | O |
+| READ COMMITTED | X | O | O |
+| REPEATABLE READ | X | X | O (InnoDB는 잠금 읽기에서만) |
+| SERIALIZABLE | X | X | X |
