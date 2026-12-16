@@ -19,6 +19,16 @@
 
 **Phantom Read**는 `SELECT ... FOR UPDATE` 같은 잠금 읽기 시 다른 트랜잭션이 INSERT한 레코드가 보였다 안보였다 하는 현상으로, InnoDB의 REPEATABLE READ에서 발생합니다.
 
+### Q. 트랜잭션 격리 수준에 따라 나타날 수 있는 문제는 어떻게 해결하나요?
+
+기본적으로 각 문제를 방지하는 격리 수준을 선택해 해결하며, InnoDB는 이를 Undo 영역, 스냅샷, 잠금으로 구현합니다.
+
+**Dirty Read**는 READ COMMITTED 이상에서 해결됩니다. InnoDB는 다른 트랜잭션이 변경 중인 데이터 대신, Undo 영역을 이용해 마지막으로 커밋된 데이터를 읽습니다.
+
+**Non-Repeatable Read**는 REPEATABLE READ 이상에서 해결됩니다. InnoDB의 REPEATABLE READ는 트랜잭션의 첫 조회 시점에 만든 스냅샷을 계속 사용하므로, 그 이후 다른 트랜잭션이 커밋한 변경은 보이지 않습니다.
+
+**Phantom Read**는 SERIALIZABLE에서 해결됩니다. 다만 InnoDB는 REPEATABLE READ에서도 대부분 방지할 수 있습니다. 일반 `SELECT`만 사용하면 MVCC 스냅샷을 읽으므로 발생하지 않습니다. 하지만 일반 `SELECT` 이후 `SELECT ... FOR UPDATE`를 실행하면 최신 레코드를 읽으므로 새로 추가된 로우가 보일 수 있습니다. 이때는 처음부터 잠금 읽기를 사용해 넥스트 키 락으로 다른 트랜잭션의 `INSERT`를 막습니다.
+
 ## 개념 정리
 
 ### 격리 수준이란?
