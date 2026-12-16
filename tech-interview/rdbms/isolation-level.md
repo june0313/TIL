@@ -93,10 +93,34 @@
 - REPEATABLE READ에서는 같은 스냅샷을 계속 사용하므로 일반 `SELECT`만 반복하면 Phantom Read가 발생하지 않는다.
 
 #### 잠금 읽기 (Locking Read)
-- `SELECT ... FOR UPDATE`, `SELECT ... FOR SHARE`는 스냅샷이 아닌 최신 커밋 데이터를 읽고 잠금을 건다.
+- `SELECT` 끝에 `FOR UPDATE`나 `FOR SHARE`를 붙이면 스냅샷이 아닌 최신 커밋 데이터를 읽고 잠금을 건다.
 - REPEATABLE READ에서 범위를 잠금 읽기하면 **Next-Key Lock**(레코드 락 + 갭 락)으로 다른 트랜잭션의 `INSERT`를 막는다.
-- 하지만 일반 `SELECT` 이후에 잠금 읽기를 하면, 그 사이 커밋된 `INSERT`가 보여 Phantom Read가 발생할 수 있다.
+- 재고 확인 후 차감처럼 조회한 결과를 바탕으로 데이터를 변경할 때 사용한다. 단순 조회는 일반 `SELECT`로 충분하다.
 
+| 구문 | 잠금 종류 | 용도 |
+|---|---|---|
+| `FOR UPDATE` | 배타 잠금 | 조회한 데이터를 수정할 때 |
+| `FOR SHARE` | 공유 잠금 | 수정하지 않고 다른 트랜잭션의 변경만 막을 때 |
+
+##### 사용 시 주의할 점
+- 잠금은 커밋이나 롤백 때 풀리므로 트랜잭션 안에서 사용해야 한다.
+- 조건 컬럼에 인덱스가 없으면 테이블 전체를 스캔하면서 사실상 모든 레코드를 잠근다.
+- 다른 트랜잭션이 대기해야 하므로 동시성이 떨어지고 데드락 가능성이 커진다.
+
+### InnoDB REPEATABLE READ에서의 Phantom Read
+- 트랜잭션 B가 `age >= 20` 조건으로 두 번 조회하고, 그 사이 트랜잭션 A가 `age = 25`인 레코드를 `INSERT`하는 상황
+
+| B의 조회 방식 | A의 `INSERT` | B의 조회 결과 | Phantom Read |
+|---|---|---|---|
+| 일반 `SELECT` → 일반 `SELECT` | 성공 | 3건 → 3건 (같은 스냅샷) | X |
+| 잠금 읽기 → 잠금 읽기 | B가 끝날 때까지 대기 | 3건 → 3건 (Next-Key Lock) | X |
+| 일반 `SELECT` → 잠금 읽기 | 성공 | 3건 → 4건 (최신 데이터) | O |
+
+- 일반 `SELECT`는 잠금을 걸지 않으므로, 이후에 잠금 읽기를 해도 이미 커밋된 `INSERT`는 막을 수 없다.
+- 조회 결과를 바탕으로 변경까지 해야 한다면 처음부터 잠금 읽기를 사용한다.
+- `UPDATE`/`DELETE`도 스냅샷이 아닌 최신 데이터를 대상으로 한다. A가 추가한 레코드를 B가 `UPDATE`하면 이후 일반 `SELECT`에서도 그 레코드가 보인다.
+
+#### 발생하는 경우: 일반 `SELECT` 후 잠금 읽기
 ```sql
 -- 트랜잭션 B (REPEATABLE READ)
 START TRANSACTION;
@@ -107,4 +131,16 @@ SELECT * FROM users WHERE age >= 20;            -- 3건 (스냅샷 생성, 잠�
 SELECT * FROM users WHERE age >= 20;            -- 3건 (같은 스냅샷 사용)
 SELECT * FROM users WHERE age >= 20 FOR UPDATE; -- 4건 (최신 데이터 조회)
 COMMIT;
+```
+
+#### 방지하는 경우: 처음부터 잠금 읽기
+```sql
+-- 트랜잭션 B (REPEATABLE READ)
+START TRANSACTION;
+SELECT * FROM users WHERE age >= 20 FOR UPDATE; -- 3건 (범위 잠금)
+
+-- 이 시점에 트랜잭션 A가 age = 25인 레코드를 INSERT하려 하면 대기
+
+SELECT * FROM users WHERE age >= 20 FOR UPDATE; -- 3건
+COMMIT;                                         -- 잠금 해제, A의 INSERT 실행
 ```
