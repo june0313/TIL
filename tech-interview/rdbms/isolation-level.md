@@ -31,7 +31,17 @@
 
 **Non-Repeatable Read**는 REPEATABLE READ 이상에서 해결됩니다. InnoDB의 REPEATABLE READ는 트랜잭션의 첫 조회 시점에 만든 스냅샷을 계속 사용하므로, 그 이후 다른 트랜잭션이 커밋한 변경은 보이지 않습니다.
 
-**Phantom Read**는 SERIALIZABLE에서 해결됩니다. 다만 InnoDB는 REPEATABLE READ에서도 대부분 방지할 수 있습니다. 일반 `SELECT`만 사용하면 MVCC 스냅샷을 읽으므로 발생하지 않습니다. 하지만 일반 `SELECT` 이후 `SELECT ... FOR UPDATE`를 실행하면 최신 레코드를 읽으므로 새로 추가된 로우가 보일 수 있습니다. 이때는 처음부터 잠금 읽기를 사용해 넥스트 키 락으로 다른 트랜잭션의 `INSERT`를 막습니다.
+**Phantom Read**는 SERIALIZABLE에서 해결됩니다. 다만 InnoDB는 REPEATABLE READ에서도 대부분 방지할 수 있습니다. 일반 `SELECT`만 사용하면 **MVCC** 스냅샷을 읽으므로 발생하지 않습니다. 하지만 일반 `SELECT` 이후 `SELECT ... FOR UPDATE`를 실행하면 최신 레코드를 읽으므로 새로 추가된 로우가 보일 수 있습니다. 이때는 처음부터 잠금 읽기를 사용해 넥스트 키 락으로 다른 트랜잭션의 `INSERT`를 막습니다.
+
+---
+
+### Q4. MVCC란 무엇이고 왜 사용하나요?
+
+**MVCC**(Multi Version Concurrency Control, 다중 버전 동시성 제어)란 하나의 레코드에 대해 여러 버전을 동시에 관리하는 방식입니다. InnoDB는 `UPDATE`나 `DELETE` 시 변경되기 전의 데이터를 Undo 영역에 보관하여 이를 구현합니다.
+
+MVCC를 사용하는 이유는 **Lock을 사용하지 않고 읽기 작업을 수행**하기 위해서입니다. 일반 `SELECT`는 다른 트랜잭션이 변경 중인 레코드도 기다리지 않고 스냅샷 시점에 맞는 버전을 읽습니다. 읽기와 쓰기가 서로를 막지 않으므로 동시성이 크게 향상됩니다. 단, 쓰기 작업끼리는 여전히 Lock이 필요합니다.
+
+스냅샷을 만드는 시점은 격리 수준에 따라 다릅니다. READ COMMITTED는 `SELECT`마다 새로 만들고, REPEATABLE READ는 첫 조회 시점에 만든 스냅샷을 계속 사용합니다. 그래서 REPEATABLE READ에서는 **Non-Repeatable Read**가 발생하지 않습니다.
 
 ---
 
@@ -91,10 +101,34 @@
 | REPEATABLE READ | X | X | O (InnoDB는 잠금 읽기에서만) |
 | SERIALIZABLE | X | X | X |
 
+### MVCC (Multi Version Concurrency Control)
+- 하나의 레코드에 대해 여러 버전을 동시에 관리하는 방식 (다중 버전 동시성 제어)
+- 잠금 없이 읽기 작업을 수행해 동시성을 높이기 위해 사용한다.
+- 일반 `SELECT`와 쓰기 작업은 서로를 막지 않는다. 단, 쓰기 작업끼리는 여전히 잠금이 필요하다.
+
+#### InnoDB의 동작 방식
+- `UPDATE`/`DELETE` 시 변경 전 데이터를 `Undo Log`에 보관한다.
+- 각 레코드는 마지막으로 변경한 트랜잭션 ID와 이전 버전을 가리키는 포인터를 가진다.
+- 조회할 때 최신 버전이 스냅샷 시점에 보이면 안 되는 버전이면, 포인터를 따라가며 볼 수 있는 버전을 찾는다.
+- 예: 잔액 100 → A가 50으로 변경(커밋 전) → B가 조회하면 기다리지 않고 `Undo Log`를 이용해 100을 읽음
+
+#### 격리 수준별 MVCC 사용
+| 격리 수준 | 일반 `SELECT`가 읽는 데이터 |
+|---|---|
+| READ UNCOMMITTED | 커밋 여부와 관계없이 최신 버전 |
+| READ COMMITTED | `SELECT`마다 새로 만든 스냅샷 |
+| REPEATABLE READ | 첫 조회 시점에 만든 스냅샷 |
+| SERIALIZABLE | 공유 잠금을 걸고 최신 커밋 데이터 (`autocommit`이 꺼져 있거나 명시적으로 시작한 트랜잭션) |
+
+#### 단점
+- 이전 버전을 보관할 저장 공간과 더 이상 필요 없는 버전을 정리하는 작업(Purge)이 필요하다.
+- 트랜잭션이 길어지면 오래된 버전을 정리하지 못해 `Undo Log`가 커지고, 거슬러 올라갈 버전이 많아져 조회가 느려질 수 있다.
+- 따라서 트랜잭션은 가능한 한 짧게 유지하는 것이 좋다.
+
 ### InnoDB의 읽기 방식
 
 #### 일반 읽기 (Consistent Read)
-- 일반 `SELECT`는 **MVCC(Multi Version Concurrency Control)** 를 이용해 잠금 없이 스냅샷을 읽는다.
+- 일반 `SELECT`는 **MVCC**를 이용해 잠금 없이 스냅샷을 읽는다.
 - 레코드가 변경되면 이전 버전을 `Undo Log`로 복원해 스냅샷 시점에 맞는 값을 읽는다.
 - REPEATABLE READ에서는 같은 스냅샷을 계속 사용하므로 일반 `SELECT`만 반복하면 Phantom Read가 발생하지 않는다.
 
