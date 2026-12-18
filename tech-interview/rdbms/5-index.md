@@ -2,6 +2,11 @@
 
 ## 핵심 개념 정리
 
+### 인덱스란?
+- 컬럼 값을 **정렬해 저장한 별도의 자료구조**로, 데이터의 위치를 빠르게 찾기 위해 사용한다.
+- 읽기(`SELECT`) 성능을 얻는 대신 쓰기(`INSERT`/`UPDATE`/`DELETE`) 성능과 저장 공간을 희생한다.
+- **페이지 분할(Page Split)**: 가득 찬 페이지 중간에 키가 삽입되면 페이지를 둘로 나누고 절반을 옮긴다. 쓰기 성능이 떨어지는 원인 중 하나다.
+
 ### B-Tree vs B+Tree
 
 ```
@@ -13,11 +18,16 @@ B-Tree                                  B+Tree
 
 - **B-Tree**: 모든 노드에 키와 데이터를 함께 저장한다.
 - **B+Tree**: 루트·브랜치 노드는 키만, **리프 노드에만 데이터(또는 레코드 주소)를** 저장하고 리프끼리 연결 리스트로 잇는다.
-- **트리 높이**: 노드 하나는 페이지(InnoDB 16KB) 하나이고, 노드 방문 1번 = 디스크 I/O 1번이다.
+- **트리 높이**: 노드 하나는 페이지(InnoDB 16KB) 하나이고, 메모리(버퍼 풀)에 없으면 노드 방문 1번 = 디스크 I/O 1번이다.
   - B+Tree는 브랜치 노드에 키를 더 많이 담을 수 있어 트리가 낮고 I/O가 적다.
 - **범위 검색**: B-Tree는 트리를 오르내리며 중위 순회해야 하지만, B+Tree는 시작 리프를 찾은 뒤 연결된 리프를 순서대로 읽으면 된다.
 - **검색 비용**: B+Tree는 항상 리프까지 내려가므로 검색 비용이 일정하다.
 - **명칭**: MySQL, PostgreSQL, Oracle 모두 "B-Tree 인덱스"라고 부르지만 실제 구현은 B+Tree이다.
+
+### Hash 인덱스
+- 키를 해시 함수로 변환해 위치를 찾으므로 `=` 검색은 O(1)로 빠르다.
+- 값의 순서를 보존하지 않아 범위 검색, 정렬, `LIKE 'abc%'`, 복합 인덱스의 선두 컬럼만으로 검색하는 것이 불가능하다.
+- InnoDB는 사용자가 Hash 인덱스를 만들 수 없고, 자주 조회되는 페이지에 **Adaptive Hash Index**를 자동으로 만든다.
 
 ### Clustered vs Non-Clustered Index
 
@@ -30,6 +40,17 @@ B-Tree                                  B+Tree
 - Clustered Index는 테이블 데이터 자체가 인덱스 키 순서로 정렬되어 저장된다.
 - InnoDB Secondary Index로 조회하면 리프에서 PK를 얻은 뒤 Clustered Index를 한 번 더 탐색한다.
 
+### 커버링 인덱스 (Covering Index)
+- 쿼리에 필요한 컬럼이 모두 인덱스에 있어서, 테이블(Clustered Index)을 읽지 않고 인덱스만으로 처리하는 것
+- 실행 계획의 `Extra`에 `Using index`로 표시된다.
+- InnoDB Secondary Index에는 PK가 포함되므로, PK 컬럼도 커버링에 활용된다.
+
+```sql
+-- INDEX idx_name_age (name, age)
+SELECT id, age FROM users WHERE name = 'kim';  -- 커버링 O (id는 PK)
+SELECT email FROM users WHERE name = 'kim';    -- 커버링 X (email을 테이블에서 읽어야 함)
+```
+
 ### 복합 인덱스 (Composite Index)
 
 ```
@@ -39,6 +60,40 @@ B-Tree                                  B+Tree
 
 - 첫 번째 컬럼 기준으로 정렬하고, 값이 같으면 다음 컬럼 기준으로 정렬한다.
 - `b`만 놓고 보면 `1, 3, 1, 5, 2`로 정렬되어 있지 않다. 그래서 선두 컬럼 없이 `b`만으로는 인덱스를 탐색할 수 없다. (Leftmost Prefix 규칙)
+
+### 카디널리티 (Cardinality)
+- 컬럼에 들어 있는 값의 종류 수
+- 카디널리티가 높을수록(예: 이메일) 조건으로 많은 row를 걸러내므로 인덱스 효과가 크다.
+- 카디널리티가 낮으면(예: 성별, Boolean) 읽어야 할 row가 많아 Full Table Scan과 차이가 적다.
+
+### 인덱스를 사용하지 못하는 경우
+
+| 경우 | 예시 | 대안 |
+|---|---|---|
+| 앞부분 와일드카드 | `LIKE '%abc'` | `LIKE 'abc%'`, 전문 검색(Full-Text) 인덱스 |
+| 컬럼 가공 | `WHERE YEAR(created_at) = 2026` | 범위 조건으로 변경, 함수 기반 인덱스 |
+| 형변환 | 문자열 컬럼 `WHERE phone = 01012345678` | 컬럼 타입과 같은 타입으로 비교 |
+| 선두 컬럼 누락 | `(a, b)` 인덱스에 `WHERE b = 1` | 인덱스 컬럼 순서 조정 |
+
+### 실행 계획 (EXPLAIN)
+- 쿼리 앞에 `EXPLAIN`을 붙이면 옵티마이저가 어떤 인덱스를 어떻게 사용할지 보여준다.
+- `EXPLAIN ANALYZE`(MySQL 8.0.18+)는 쿼리를 실제로 실행해 실행 시간까지 보여준다.
+
+| `type` (위가 좋음) | 의미 |
+|---|---|
+| `const` | PK나 유니크 인덱스로 1건 조회 |
+| `eq_ref` | 조인 시 PK나 유니크 인덱스로 1건씩 조회 |
+| `ref` | 유니크하지 않은 인덱스로 동등 조회 |
+| `range` | 인덱스로 범위 조회 |
+| `index` | 인덱스 전체를 스캔 (Full Index Scan) |
+| `ALL` | 테이블 전체를 스캔 (Full Table Scan) |
+
+| `Extra` | 의미 |
+|---|---|
+| `Using index` | 커버링 인덱스로 처리 |
+| `Using where` | 스토리지 엔진에서 가져온 row를 MySQL 서버에서 한 번 더 필터링 |
+| `Using filesort` | 인덱스로 정렬하지 못해 별도로 정렬 |
+| `Using temporary` | 임시 테이블 사용 (`GROUP BY`, `DISTINCT` 등) |
 
 ---
 
