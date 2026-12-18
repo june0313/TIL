@@ -4,12 +4,12 @@
 
 ### Q1. 트랜잭션 격리 수준의 종류는 무엇이 있나요?
 
-트랜잭션의 격리 수준은 네가지가 있습니다.
+트랜잭션의 격리 수준은 네 가지가 있습니다.
 
 - **READ UNCOMMITTED**는 커밋되지 않은 데이터도 읽을 수 있습니다.
 - **READ COMMITTED**는 커밋이 완료된 데이터만 읽습니다.
 - **REPEATABLE READ**는 트랜잭션의 첫 조회 시점까지 커밋된 데이터만 읽습니다.
-- **SERIALIZABLE**은 모든 읽기와 쓰기에 Lock을 걸어 트랜잭션을 순차적으로 실행합니다. 모든 이상현상을 방지하지만, 동시성이 가장 낮습니다.
+- **SERIALIZABLE**은 읽기에도 공유 Lock을 걸어 트랜잭션을 순차적으로 실행한 것과 같은 결과를 보장합니다. 모든 이상현상을 방지하지만, 동시성이 가장 낮습니다.
 
 ---
 
@@ -17,9 +17,9 @@
 
 **Dirty Read**는 다른 트랜잭션에서 처리한 작업이 아직 커밋되지 않았음에도 데이터를 볼 수 있는 현상으로, READ UNCOMMITTED 격리 수준에서 발생합니다.
 
-**Non-Repeatable Read**는 하나의 트랜잭션 내에서 동일한 `SELECT`쿼리를 실행했을 때 결과가 달라지는 현상으로 READ COMMITTED 격리 수준에서 발생합니다.
+**Non-Repeatable Read**는 하나의 트랜잭션 내에서 동일한 `SELECT`쿼리를 실행했을 때 결과가 달라지는 현상으로 READ COMMITTED 이하에서 발생합니다.
 
-**Phantom Read**는 `SELECT ... FOR UPDATE` 같은 잠금 읽기 시 다른 트랜잭션이 INSERT한 레코드가 보였다 안보였다 하는 현상으로, InnoDB의 REPEATABLE READ에서 발생합니다.
+**Phantom Read**는 같은 조건으로 다시 조회했을 때 다른 트랜잭션이 `INSERT`한 레코드가 새로 나타나는 현상으로, REPEATABLE READ 이하에서 발생합니다. 단, InnoDB의 REPEATABLE READ에서는 일반 `SELECT` 후 잠금 읽기를 할 때만 발생합니다.
 
 ---
 
