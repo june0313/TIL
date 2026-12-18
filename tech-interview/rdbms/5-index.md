@@ -19,6 +19,17 @@ B-Tree                                  B+Tree
 - **검색 비용**: B+Tree는 항상 리프까지 내려가므로 검색 비용이 일정하다.
 - **명칭**: MySQL, PostgreSQL, Oracle 모두 "B-Tree 인덱스"라고 부르지만 실제 구현은 B+Tree이다.
 
+### Clustered vs Non-Clustered Index
+
+| 인덱스 | 리프 노드에 저장하는 것 | 개수 |
+|---|---|---|
+| Clustered Index (InnoDB의 PK) | 실제 레코드 전체 | 테이블당 1개 |
+| Non-Clustered Index (MyISAM, Oracle 등) | 인덱스 키 + 레코드 주소 | 여러 개 |
+| InnoDB Secondary Index | 인덱스 키 + PK 값 | 여러 개 |
+
+- Clustered Index는 테이블 데이터 자체가 인덱스 키 순서로 정렬되어 저장된다.
+- InnoDB Secondary Index로 조회하면 리프에서 PK를 얻은 뒤 Clustered Index를 한 번 더 탐색한다.
+
 ---
 
 ## 예상 질문
@@ -54,5 +65,20 @@ B+Tree로 되어 있습니다. 등호 검색과 범위 검색을 모두 빠르�
   - B+Tree는 브랜치 노드에 키만 저장해 트리가 낮고, 리프끼리 연결되어 있어 범위 검색이 빠릅니다.
 - **Q2-4. MySQL 문서에는 B-Tree라고 되어 있는데요?**
   - 이름은 B-Tree지만 InnoDB의 실제 구현은 B+Tree입니다.
+
+---
+
+### Q3. Clustered Index와 Non-Clustered Index의 차이를 설명해주세요.
+
+**Clustered Index**는 테이블 데이터 자체가 인덱스 키 순서로 정렬되어 저장되는 인덱스로, 리프 노드에 실제 레코드가 있고 테이블당 하나만 만들 수 있습니다. **Non-Clustered Index**는 데이터와 별도로 존재하는 인덱스로, 리프 노드에 키와 레코드 주소를 저장하며 여러 개 만들 수 있습니다.
+
+#### 꼬리 질문
+
+- **Q3-1. InnoDB에서 Clustered Index는 어떻게 정해지나요?**
+  - PK가 Clustered Index가 됩니다. PK가 없으면 NOT NULL인 첫 번째 UNIQUE 인덱스를, 그것도 없으면 내부적으로 숨겨진 row ID를 만들어 사용합니다.
+- **Q3-2. InnoDB의 Secondary Index는 왜 레코드 주소 대신 PK를 저장하나요?**
+  - 페이지 분할 등으로 레코드의 위치가 바뀌어도 Secondary Index를 수정할 필요가 없기 때문입니다. 대신 조회 시 PK로 Clustered Index를 한 번 더 탐색해야 합니다.
+- **Q3-3. PK는 왜 작고 순차적인 값이 좋나요?**
+  - 모든 Secondary Index의 리프에 PK가 저장되므로 PK가 크면 인덱스도 커집니다. 또 UUID처럼 무작위 값이면 중간 삽입이 많아 페이지 분할이 자주 일어나므로, `AUTO_INCREMENT` 같은 순차 값이 유리합니다.
 
 ---
