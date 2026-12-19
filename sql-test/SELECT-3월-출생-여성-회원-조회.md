@@ -27,9 +27,9 @@ MEMBER_PROFILE 테이블에서 생일이 3월인 여성 회원의 ID, 이름, �
 | --- | --- | --- | --- |
 | seoyeons@naver.com | 박서연 | W | 1993-03-16 |
 
-## 정답 4가지 (쉬운 순서)
+## 정답 2가지 (쉬운 순서)
 
-네 가지 모두 같은 결과를 낸다. 차이는 "3월" 조건을 거는 방법뿐이다.
+두 가지 모두 같은 결과를 낸다. 차이는 "3월" 조건을 거는 방법뿐이다.
 
 ### 1) MONTH() — 가장 직관적
 
@@ -45,21 +45,7 @@ ORDER BY MEMBER_ID ASC;
 
 날짜에서 월을 숫자로 꺼낸다. 짧고 의도가 분명해서 코테에서 가장 무난하다.
 
-### 2) EXTRACT() — 표준 SQL
-
-```sql
-SELECT MEMBER_ID, MEMBER_NAME, GENDER,
-       DATE_FORMAT(DATE_OF_BIRTH, '%Y-%m-%d') AS DATE_OF_BIRTH
-FROM MEMBER_PROFILE
-WHERE EXTRACT(MONTH FROM DATE_OF_BIRTH) = 3
-  AND GENDER = 'W'
-  AND TLNO IS NOT NULL
-ORDER BY MEMBER_ID ASC;
-```
-
-`MONTH()`와 결과가 같다. MySQL, Oracle, PostgreSQL에서 모두 쓸 수 있다.
-
-### 3) DATE_FORMAT() — 문자열로 바꿔서 비교
+### 2) DATE_FORMAT() — 문자열로 바꿔서 비교
 
 ```sql
 SELECT MEMBER_ID, MEMBER_NAME, GENDER,
@@ -73,42 +59,26 @@ ORDER BY MEMBER_ID ASC;
 
 `%m`은 두 자리 문자열이므로 `'3'`이 아니라 `'03'`과 비교해야 한다. 월과 일을 함께 비교할 때(`'%m-%d'`) 유용하다.
 
-### 4) LIKE — 문자열 패턴으로 비교
-
-```sql
-SELECT MEMBER_ID, MEMBER_NAME, GENDER,
-       DATE_FORMAT(DATE_OF_BIRTH, '%Y-%m-%d') AS DATE_OF_BIRTH
-FROM MEMBER_PROFILE
-WHERE DATE_OF_BIRTH LIKE '%-03-%'
-  AND GENDER = 'W'
-  AND TLNO IS NOT NULL
-ORDER BY MEMBER_ID ASC;
-```
-
-MySQL이 DATE를 `'1993-03-16'` 문자열로 암묵 변환해서 동작한다. DB마다 동작이 달라 실무에서는 피하는 편이다.
-
 ### 자주 틀리는 포인트
 
 - `TLNO != NULL`은 에러 없이 항상 0건이다. NULL 비교는 반드시 `IS NOT NULL`로 쓴다.
-- `LIKE '%03%'`은 2003년생이나 3일생까지 조회된다. 양쪽에 `-`를 붙여 `'%-03-%'`로 월 위치를 고정한다.
+- `DATE_OF_BIRTH LIKE '%03%'`은 2003년생이나 3일생까지 조회된다. 월 조건은 `LIKE` 대신 `MONTH()`를 쓴다.
 - `DATE_FORMAT(DATE_OF_BIRTH, '%m') = '3'`은 문자열 `'03'`과 `'3'`의 비교라서 0건이다.
 - `%M`은 월 이름(March)이다. 숫자 월은 소문자 `%m`을 쓴다.
 - 전화번호가 NULL인 행을 "제외"하는 문제이므로 `IFNULL`로 치환하면 안 된다.
 
-## 네 가지 방법 비교
+## 두 가지 방법 비교
 
-| 방법 | 코테 속도 | 비교 값 | 표준 SQL | 한 줄 평 |
-| --- | --- | --- | --- | --- |
-| MONTH() | 가장 빠름 | 숫자 3 | X | 코테 기본값 |
-| EXTRACT() | 빠름 | 숫자 3 | O | 이식성이 필요할 때 |
-| DATE_FORMAT() | 보통 | 문자열 '03' | X | 월-일 비교에 유용 |
-| LIKE | 빠름 | 패턴 '%-03-%' | X | 패턴 실수 주의 |
+| 방법 | 코테 속도 | 비교 값 | 한 줄 평 |
+| --- | --- | --- | --- |
+| MONTH() | 가장 빠름 | 숫자 3 | 코테 기본값 |
+| DATE_FORMAT() | 보통 | 문자열 '03' | 월-일 비교에 유용 |
 
 코테에서는 1번을 쓰는 것이 가장 무난하다.
 
 ### 인덱스를 쓸 수 있을까?
 
-- 네 가지 모두 `DATE_OF_BIRTH`의 일반 인덱스로 범위를 좁힐 수 없다.
+- 두 가지 모두 `DATE_OF_BIRTH`의 일반 인덱스로 범위를 좁힐 수 없다.
 - "2021년"은 `>= '2021-01-01' AND < '2022-01-01'`이라는 연속된 범위로 바꿀 수 있지만, "매년 3월"은 연도마다 흩어져 있어 하나의 범위로 바꿀 수 없다.
 - 자주 조회한다면 월을 저장하는 생성 컬럼(Generated Column)에 인덱스를 걸거나, MySQL 8.0.13 이상의 함수 기반 인덱스를 쓴다.
 
