@@ -149,6 +149,28 @@ SHOW STATUS LIKE 'Max_used_connections'; -- 서버 시작 후 최대 연결 수
   - 쿼리 타임아웃은 DB에 쿼리 취소(`KILL QUERY`)를 보내 DB 쪽 작업도 멈춘다.
   - 리드 타임아웃은 클라이언트가 기다리기를 포기할 뿐이라 DB에서는 쿼리가 계속 돌 수 있다.
 
+### 커넥션 풀 모니터링과 진단
+
+- HikariCP는 풀 상태를 지표로 제공한다. Spring Boot Actuator와 Micrometer로 수집해 Prometheus, Grafana 같은 도구에서 본다.
+
+| 지표 (Micrometer 이름) | 의미 |
+|---|---|
+| `hikaricp.connections.active` | 지금 빌려가서 사용 중인 커넥션 수 |
+| `hikaricp.connections.idle` | 풀에서 쉬고 있는 커넥션 수 |
+| `hikaricp.connections.pending` | 커넥션을 빌리려고 기다리는 스레드 수 |
+| `hikaricp.connections.acquire` | 커넥션을 빌리는 데 걸린 시간 |
+| `hikaricp.connections.usage` | 커넥션을 빌려서 반납하기까지 걸린 시간 |
+| `hikaricp.connections.timeout` | 획득 대기 시간을 넘겨 실패한 횟수 |
+
+- 진단 흐름
+
+| 증상 | 의심할 원인 | 확인 및 대응 |
+|---|---|---|
+| `pending`이 쌓이고 `acquire`가 길다 | 풀이 부족하다 | 먼저 `usage`를 본다. 풀 크기부터 늘리지 않는다. |
+| `usage`가 길다 | 느린 쿼리, 긴 트랜잭션, 트랜잭션 안의 외부 API 호출 | DB의 slow query log, `SHOW PROCESSLIST`로 오래 걸리는 쿼리를 찾는다. 트랜잭션 범위를 줄인다. |
+| `active`가 줄지 않고 계속 최대값 | 커넥션 누수 | `leakDetectionThreshold`를 설정해, 오래 반납되지 않는 커넥션을 빌린 위치(스택 트레이스)를 로그로 찾는다. |
+| `usage`는 짧은데 `pending`이 쌓인다 | 트래픽 대비 풀이 정말 작다 | 이때 풀 크기를 늘린다. `max_connections` 제약을 함께 확인한다. |
+
 ## 예상 질문
 
 ### Q1. DB 커넥션이 무엇이고, 커넥션을 생성하는 과정이 왜 비용이 큰가요?
@@ -203,5 +225,13 @@ DB 커넥션은 애플리케이션과 DB 서버가 SQL을 주고받기 위해 �
 > [!TIP]
 > - HikariCP의 `connectionTimeout`은 "풀에서 커넥션을 빌리기까지"의 시간이라 여기서 말하는 커넥션 타임아웃과 다르다. 이 차이를 짚으면 좋다.
 > - MySQL Connector/J의 `connectTimeout`, `socketTimeout`은 기본값이 0(무제한)이라 직접 설정해야 한다. 이어서 "쿼리 타임아웃과는 뭐가 다른가요?"가 나올 수 있다.
+
+- **Q1-6. 커넥션 풀의 상태를 어떻게 모니터링하고, 문제를 어떻게 진단하나요?**
+  - HikariCP가 제공하는 지표를 Actuator와 Micrometer로 수집해 대시보드에서 봅니다. 사용 중인 커넥션 수인 active, 쉬고 있는 idle, 커넥션을 기다리는 pending, 그리고 커넥션 사용 시간이 핵심입니다.
+  - pending이 쌓여도 바로 풀을 늘리지 않고 먼저 사용 시간을 봅니다. 길면 느린 쿼리나 커넥션 누수가 원인이라 그것부터 고치고, 짧은데도 쌓일 때 풀 크기를 늘립니다.
+
+> [!TIP]
+> - "지표 → 해석 → 원인 찾기" 순서로 말한다. 핵심은 "풀 크기부터 늘리지 않는다"이다. 대부분의 원인은 커넥션을 오래 쥐는 코드에 있다.
+> - 실제로 장애를 겪거나 대시보드를 본 경험이 있으면 그 사례로 답하면 가장 좋다. 이어서 "트랜잭션 안에서 외부 API를 호출하면 왜 문제인가요?"가 나올 수 있다.
 
 ---
